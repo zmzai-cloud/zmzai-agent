@@ -102,7 +102,7 @@
   }
 }
 
-execution detail is expressed as readable progress, plan, and result blocks. */
+/* Task progress, plan and result blocks. */
 @layer components {
   @keyframes task-pulse { 50% { opacity: 0.35; } }
 

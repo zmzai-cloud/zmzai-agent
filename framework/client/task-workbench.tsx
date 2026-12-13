@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import "./quill.css";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 
@@ -375,6 +376,7 @@ export function TaskWorkbench({ taskId: routeTaskId, sessionId: routeSessionId }
   const [planBusyIndex, setPlanBusyIndex] = useState<number | null>(null);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [savingSkill, setSavingSkill] = useState(false);
+  const [taskError, setTaskError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [shareBusy, setShareBusy] = useState(false);
@@ -384,6 +386,7 @@ export function TaskWorkbench({ taskId: routeTaskId, sessionId: routeSessionId }
   const [suggestions, setSuggestions] = useState<Array<{ label: string; prompt: string }>>([]);
   const [navigatingToTask, setNavigatingToTask] = useState<string | null>(null);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("artifacts");
+  const [layout, setLayout] = useState<"chat" | "split" | "canvas">("chat");
   const [isNarrow, setIsNarrow] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [followScroll, setFollowScroll] = useState(true);
@@ -465,7 +468,7 @@ export function TaskWorkbench({ taskId: routeTaskId, sessionId: routeSessionId }
   useEffect(() => {
     if (!taskId) return;
     let cancelled = false;
-    void fetchTask(taskId).then((result) => { if (!cancelled) setTaskDetail(result); }).catch((error: unknown) => { if (!cancelled) setActionError(error instanceof Error ? error.message : "无法加载任务详情"); });
+    void fetchTask(taskId).then((result) => { if (!cancelled) setTaskDetail(result); }).catch((error: unknown) => { if (!cancelled) setTaskError(error instanceof Error ? error.message : "无法加载任务详情"); });
     const timer = window.setInterval(() => void fetchTask(taskId).then((result) => { if (!cancelled) setTaskDetail(result); }).catch(() => undefined), 2500);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [fetchTask, taskId]);
@@ -487,6 +490,8 @@ export function TaskWorkbench({ taskId: routeTaskId, sessionId: routeSessionId }
   const routeKey = `${routeTaskId ?? ""}:${routeSessionId ?? ""}`;
   if (routeResetKey !== routeKey) {
     setRouteResetKey(routeKey);
+    setTaskError(null);
+    setLayout("chat");
     setNavigatingToTask(null);
     setConversationExpanded(false);
   }
@@ -520,7 +525,7 @@ export function TaskWorkbench({ taskId: routeTaskId, sessionId: routeSessionId }
 
   const send = useCallback(async () => {
     const text = prompt.trim();
-    if (!text || sending || uploading) return;
+    if (!text || sending || uploading || (!sessionId && !selectedWorkspace)) return;
     const files = selectedFiles;
     const imageFiles = files.filter(isImageFile);
     const textFiles = files.filter((file) => !isImageFile(file));
@@ -690,6 +695,7 @@ export function TaskWorkbench({ taskId: routeTaskId, sessionId: routeSessionId }
   }, [savingSkill, taskId]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); }
   };
 
@@ -701,9 +707,16 @@ export function TaskWorkbench({ taskId: routeTaskId, sessionId: routeSessionId }
   // 统一加载态：路由带 taskId/sessionId 但任务详情/会话快照都还没就绪时，
   // 直接显示一个加载屏，不再先渲染兜底假详情再闪"正在恢复任务…"。
   const resolvingTask = Boolean(routeTaskId || routeSessionId) && !snapshot && !detailMatchesTask;
+  if (loadError || (resolvingTask && taskError)) return (
+    <main className="workbench-loading">
+      <p role="alert">{loadError || taskError}</p>
+      <button onClick={() => window.location.reload()}>重新加载</button>
+      <Link href="/quill">返回工作台</Link>
+    </main>
+  );
   if (navigatingToTask || resolvingTask || (loading && !snapshot && sessionId)) return <TaskSkeleton />;
-  if (loadError) return <main className="workbench-loading">{loadError}</main>;
 
+  const view = isNarrow && layout === "split" ? "chat" : layout;
   const loginHref = process.env.NODE_ENV === "development" ? "/dev/login" : "https://auth.zmzai.cloud/login";
   const taskStarters = [
     { icon: "activity", title: "分析经营数据", detail: "趋势、异常与增长机会", prompt: "分析上传的经营数据，找出关键趋势、异常和增长机会，并给出优先行动建议。", research: false },
@@ -711,96 +724,94 @@ export function TaskWorkbench({ taskId: routeTaskId, sessionId: routeSessionId }
     { icon: "edit", title: "整理客户洞察", detail: "需求、问题与优先级", prompt: "阅读客户反馈、访谈或工单资料，归纳客户需求、问题与优先级，并形成洞察摘要。", research: false },
     { icon: "search", title: "调研市场机会", detail: "行业、竞品与机会判断", prompt: "调研目标行业、竞品和用户需求，给出有来源依据的市场机会与建议。", research: true },
   ] as const;
-  const [featuredStarter, ...secondaryStarters] = taskStarters;
+  function addStarter(example: typeof taskStarters[number]) {
+    setPrompt(current => current.trim() ? current.trimEnd() + "\n" + example.prompt : example.prompt);
+    setResearchMode(example.research);
+    document.getElementById("task-brief")?.focus();
+  }
 
   return (
-    <main className="flex h-dvh flex-col overflow-hidden bg-bg md:flex-row">
+    <main className="quill flex h-dvh flex-col overflow-hidden bg-bg md:flex-row">
       {!(sessionId || taskId) && <WorkbenchRail tasks={tasks} activeTaskId={taskId} onNew={newTask} onOpen={(id) => { setNavigatingToTask(id); router.push(`/quill/t/${id}`); }} />}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {!sessionId && !taskId ? (
-        <div className="min-h-0 flex-1 overflow-y-auto bg-bg px-4 py-5 sm:px-7 sm:py-7 lg:px-10">
-          <div className="mx-auto flex w-full max-w-5xl flex-col pb-10 pt-3 sm:pt-6">
-            <div className="mb-11 flex items-center justify-between border-b border-line pb-3 text-[11px] font-medium uppercase tracking-[0.14em] text-ink-3 sm:mb-14">
-              <span className="flex items-center gap-2 text-ink"><span className="grid size-6 place-items-center rounded-md bg-ink text-[10px] text-paper">q</span> Quill</span>
-              <span>新建任务</span>
+        <div className="quill-home">
+          <div className="quill-context">
+            <span>Quill</span>
+            <span>{selectedWorkspace?.name ?? (workspaceLoading ? "正在加载工作区…" : meLoggedIn ? "工作区不可用" : "访客")}</span>
+          </div>
+          <section className="quill-start">
+            <h1>
+              <svg width="48" height="56" viewBox="0 0 48 56" aria-hidden="true">
+                <path d="M4 51Q4 15 45 2Q46 12 38 23L26 28L36 27Q30 38 15 41L7 51Z" fill="#c45536"/>
+                <path d="M4 52Q15 26 39 9" fill="none" stroke="var(--color-bg)" strokeWidth="2.5"/>
+              </svg>
+              {researchMode ? "想深入了解什么？" : "今天，想完成什么？"}
+            </h1>
+            <form className="quill-brief" onSubmit={(event: FormEvent) => { event.preventDefault(); void send(); }}>
+              <label htmlFor="task-brief" className="sr-only">描述你希望达成的结果</label>
+              <textarea id="task-brief" value={prompt} onChange={event => setPrompt(event.target.value)}
+                onKeyDown={handleKeyDown} rows={3} readOnly={sending || uploading}
+                placeholder={researchMode ? "输入研究问题、时间范围和需要核对的来源…" : "说说目标，或添加需要处理的资料…"} />
+              <FileAttachments files={selectedFiles} onRemove={index => setSelectedFiles(current => current.filter((_,i) => i !== index))} />
+              <div className="quill-controls">
+                <FilePicker label="添加资料" onFiles={files => setSelectedFiles(current => [...current, ...files].slice(0,10))} />
+                <div role="group" aria-label="任务模式">
+                  <button type="button" aria-pressed={!researchMode} onClick={() => setResearchMode(false)}>执行</button>
+                  <button type="button" aria-pressed={researchMode} onClick={() => setResearchMode(true)}>研究</button>
+                </div>
+                {!meLoading && !meLoggedIn
+                  ? <a className="quill-submit" href={loginHref}>登录</a>
+                  : <button className="quill-submit" type="submit" aria-label={sending || uploading ? "准备中" : "开始任务"}
+                      disabled={!prompt.trim() || sending || uploading || !selectedWorkspace}>
+                      <Icon name="arrow-up" size={20} />
+                    </button>}
+              </div>
+            </form>
+            <div className="quill-help">
+              <span>{researchMode ? "从多个角度并行查证，整理来源与结论" : "支持文档与图片，最多 10 份"}</span>
+              <span>Enter 发送　Shift + Enter 换行</span>
             </div>
-            <section className="max-w-3xl">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-ink-3">工作台</p>
-              <h1 className="mt-2 font-serif text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-5xl">把任务交给 Quill</h1>
-              <p className="mt-3 text-sm leading-6 text-ink-2 sm:text-base">描述目标并附上必要资料，即可开始处理。</p>
-            </section>
-          <form
-            className="mt-7 w-full max-w-4xl rounded-md border border-line bg-surface p-4 shadow-sm sm:mt-8 sm:p-5"
-            onSubmit={(event: FormEvent) => { event.preventDefault(); void send(); }}
-          >
-            <div className="mb-3 flex items-center justify-between px-1 text-xs font-medium text-ink-2"><label htmlFor="task-brief">描述你希望达成的结果</label><span className="hidden text-ink-3 sm:inline">Enter 发送 · Shift + Enter 换行</span></div>
-            <Textarea
-              id="task-brief"
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder={researchMode ? "例如：调研目标行业、竞品和客户需求，给出有来源依据的市场机会与建议" : "例如：分析这份经营数据，找出增长机会并制作一页管理层汇报"}
-              rows={3}
-              className="w-full resize-none border-0 bg-transparent px-1 py-2 text-[15px] leading-relaxed sm:text-base"
-            />
-            <FileAttachments files={selectedFiles} onRemove={(index) => setSelectedFiles((current) => current.filter((_, item) => item !== index))} />
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-              <FilePicker label="添加资料" onFiles={(files) => setSelectedFiles((current) => [...current, ...files].slice(0, 10))} />
-              <button
-                type="button"
-                onClick={() => setResearchMode((current) => !current)}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ink-2 transition-colors hover:bg-surface-2"
-              >
-                <Icon name="search" size={12} />
-                {researchMode ? "研究模式" : "执行任务"}
-              </button>
-              {researchMode && <span className="hidden text-xs text-ink-3 sm:inline">将并行核验多个研究视角</span>}
-              <span className="ml-auto hidden min-w-0 truncate text-xs text-ink-3 sm:inline">
-                {selectedWorkspace ? selectedWorkspace.name : workspaceLoading ? "正在准备工作区" : "无法加载工作区"}
-              </span>
-              <button
-                type="submit"
-                disabled={!prompt.trim() || sending || uploading || !selectedWorkspace}
-                aria-label={sending || uploading ? "准备中" : "开始任务"}
-                title={sending || uploading ? "准备中" : "开始处理"}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-ink px-3 text-xs font-medium text-paper transition-opacity hover:opacity-85 disabled:opacity-35"
-              >
-                <Icon name="arrow-up" size={16} />
-                <span className="hidden sm:inline">开始处理</span>
-              </button>
-            </div>
-          </form>
-          <div className="mt-8 flex max-w-4xl items-end justify-between gap-4 border-t-2 border-rule pt-4"><div><p className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-3">常见任务</p><h2 className="mt-1 font-serif text-xl font-semibold tracking-tight text-ink">从一个任务开始</h2></div><span className="hidden text-sm text-ink-3 sm:block">选择后可继续编辑任务简报</span></div>
-          <div className="mt-4 grid w-full max-w-4xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {[featuredStarter, ...secondaryStarters].map((example, index) => (
-              <Card key={example.title} variant="interactive" padding="none" animatedHover className={index === 0 ? "border-t-2 border-t-rule" : undefined}>
-                <button type="button" className="flex min-h-40 w-full flex-col items-start p-4 text-left" onClick={() => { setPrompt(example.prompt); setResearchMode(example.research); }}>
-                  <div className="flex w-full items-start justify-between gap-3"><span className="font-mono text-xs text-ink-3">0{index + 1}</span><span className="grid size-8 place-items-center rounded-sm border border-line bg-surface-2 text-ink-2"><Icon name={example.icon} size={15} /></span></div>
-                  <strong className={`mt-auto block text-base text-ink ${index === 0 ? "font-semibold" : "font-medium"}`}>{example.title}</strong>
-                  <span className="mt-1 block text-xs leading-5 text-ink-3">{example.detail}</span>
+            <div className="quill-ideas">
+              <h2>{prompt.trim() ? "追加到草稿" : "试试这些任务"}</h2>
+              {taskStarters.map(example => (
+                <button type="button" key={example.title} disabled={sending || uploading}
+                  onClick={() => addStarter(example)} title={example.prompt}>
+                  <Icon name={example.icon} size={17} />
+                  <strong>{example.title}</strong><span>{example.detail}</span>
+                  <span aria-hidden="true">↗</span>
                 </button>
-              </Card>
-            ))}
-          </div>
-          <div className="mt-7 flex max-w-4xl flex-wrap items-center gap-x-5 gap-y-1 border-t border-line pt-4 text-xs text-ink-3"><span className="font-medium text-ink-2">从问题到交付</span><span>研究与分析</span><span>文档与汇报</span><span>数据与图表</span><span>可下载成果</span></div>
-          </div>
+              ))}
+            </div>
+          </section>
         </div>
       ) : (
-      <div className="fw-grid">
+      <div className="quill-session" data-view={view}>
+        <div className="quill-bar">
+          <Link href="/quill"><Icon name="chevron-left" size={15}/><span>工作台</span></Link>
+          <h1>{task?.title ?? snapshot?.session.title ?? "当前任务"}</h1>
+          <div role="group" aria-label="视图">
+            <button type="button" aria-pressed={view==="chat"} onClick={() => setLayout("chat")}>对话</button>
+            {!isNarrow && <button type="button" aria-pressed={view==="split"} onClick={() => setLayout("split")}>分栏</button>}
+            <button type="button" aria-pressed={view==="canvas"} onClick={() => setLayout("canvas")}>
+              工作区{live.artifacts.length > 0 ? ` · ${live.artifacts.length}` : ""}
+            </button>
+          </div>
+        </div>
+        {view === "canvas" && live.pendingPermission &&
+          <button className="quill-approval" onClick={() => setLayout("chat")}>任务正在等待审批，返回对话处理 →</button>}
+        <div className="fw-grid">
         <div className="fw-main">
         <PanelGroup
           key={isNarrow ? "task-split-vertical" : "task-split-horizontal"}
           direction={isNarrow ? "vertical" : "horizontal"}
           autoSaveId={isNarrow ? "task-conv-canvas-split-v" : "task-conv-canvas-split"}
         >
-          <Panel defaultSize={50} minSize={20} className="fw-panel">
+          <Panel defaultSize={50} minSize={20} className="fw-panel quill-chat-pane">
         <section className="fw-conversation">
           <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-3">
-            <div className="min-w-0">
-              <Link href="/quill" className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ink-3 hover:text-ink"><Icon name="chevron-left" size={12} />{selectedWorkspace?.name ?? "返回工作台"}</Link>
-              <h1 className="font-serif truncate text-lg font-semibold tracking-tight">{task?.title ?? snapshot?.session.title ?? "开始一个新任务"}</h1>
-            </div>
-            <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-2">
+            <span className="truncate text-sm text-ink-2">{selectedWorkspace?.name ?? "任务进度"}</span>
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
               {task && canEditTask && (
                 <ThemeSelect value={task.projectId ?? "__none__"} onValueChange={(value: string) => void assignProject(value === "__none__" ? "" : value)}>
                   <SelectTrigger className="w-auto" aria-label="项目归属">
@@ -863,14 +874,14 @@ export function TaskWorkbench({ taskId: routeTaskId, sessionId: routeSessionId }
           {suggestions.length > 0 && (
             <div className="flex flex-wrap gap-2 border-t border-line px-5 pt-3">
               {suggestions.map((suggestion) => (
-                <Button key={suggestion.label} type="button" variant="secondary" size="sm" title={suggestion.prompt} onClick={() => { setPrompt(suggestion.prompt); }}>
+                <Button key={suggestion.label} type="button" variant="secondary" size="sm" title={suggestion.prompt} onClick={() => setPrompt(current => current.trim() ? current.trimEnd() + "\n" + suggestion.prompt : suggestion.prompt)}>
                   <Icon name="sparkle" size={12} />{suggestion.label}
                 </Button>
               ))}
             </div>
           )}
           <form className="mt-auto flex flex-col gap-2 border-t border-line px-5 py-3" onSubmit={(event: FormEvent) => { event.preventDefault(); void send(); }}>
-            <Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} onKeyDown={handleKeyDown} placeholder={busy ? "补充要求会在当前步骤完成后处理…" : "继续这条任务…"} rows={3} />
+            <Textarea aria-label="继续当前任务" readOnly={sending || uploading} value={prompt} onChange={(event) => setPrompt(event.target.value)} onKeyDown={handleKeyDown} placeholder={busy ? "补充要求会在当前步骤完成后处理…" : "继续这条任务…"} rows={3} />
             <FileAttachments files={selectedFiles} onRemove={(index) => setSelectedFiles((current) => current.filter((_, item) => item !== index))} />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 flex-shrink-0 items-center gap-2">
@@ -883,16 +894,17 @@ export function TaskWorkbench({ taskId: routeTaskId, sessionId: routeSessionId }
         </section>
           </Panel>
           <PanelResizeHandle className="fw-resizer" />
-          <Panel defaultSize={50} minSize={20} collapsible collapsedSize={0} className="fw-panel">
+          <Panel defaultSize={50} minSize={20} collapsible collapsedSize={0} className="fw-panel quill-work-pane">
         <aside className="fw-canvas">
           <WorkspacePanel artifacts={live.artifacts} edits={live.edits} files={taskFiles} tools={taskTools} preview={preview} activeTab={workspaceTab} onTabChange={setWorkspaceTab} onOpen={(artifact) => { setPreview(artifact); setWorkspaceTab("preview"); }} onClose={() => { setPreview(null); setWorkspaceTab("artifacts"); }} />
         </aside>
           </Panel>
         </PanelGroup>
         </div>
+        </div>
       </div>
       )}
-      {actionError && <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md border border-line bg-surface px-4 py-2 text-sm text-ink shadow-sm" role="status">{actionError}{actionError === "请先登录" && <a href={loginHref} className="ml-2 underline">去登录</a>}</div>}
+      {actionError && <div className="quill-notice fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md border border-line bg-surface px-4 py-2 text-sm text-ink shadow-sm" role="status">{actionError}{actionError === "请先登录" && <a href={loginHref} className="ml-2 underline">去登录</a>}</div>}
       </div>
     </main>
   );

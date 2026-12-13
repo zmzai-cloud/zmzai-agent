@@ -143,7 +143,7 @@ export function MessageView({ entry: source, hideTools = false, sessionIdle = fa
   );
   const hasTokens = stepTokens.input > 0 || stepTokens.output > 0;
   return (
-    <MessageItem role="assistant" avatar="使" name="ZMZAI Agent" status={{ active }} time={timeLabel} noMotion>
+    <MessageItem role="assistant" avatar="Q" name="ZMZAI Agent" status={error || uncertainTool ? undefined : { active }} time={timeLabel} noMotion>
       <div className="fw-execution-tree">{rendered}</div>
       {hasTokens && <div className="run-note run-token-note">{formatTokens(stepTokens.input)} in · {formatTokens(stepTokens.output)} out{stepTokens.cacheRead > 0 ? ` · ${formatTokens(stepTokens.cacheRead)} cache` : ""}</div>}
       {uncertainTool && <div className="run-unknown-note" role="alert">执行结果暂时无法确认，任务已暂停。请先确认外部动作是否已经生效，再发送消息继续。</div>}

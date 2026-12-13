@@ -75,6 +75,9 @@ export function WorkbenchRail({ tasks, activeTaskId, onNew, onOpen }: { tasks: R
   const pathname = usePathname();
   const router = useRouter();
   const { user, loggedIn } = useLoggedIn();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const visible = tasks.filter(({task}) => (task.title || "未命名任务").toLowerCase().includes(query.trim().toLowerCase()));
 
   const logout = useCallback(async () => {
     await fetch("/api/quill/logout", { method: "POST" }).catch(() => undefined);
@@ -84,13 +87,33 @@ export function WorkbenchRail({ tasks, activeTaskId, onNew, onOpen }: { tasks: R
 
   return (
     <>
-    {/* 移动端（<md）：侧栏收起为顶部横条——品牌 + 横向导航 + 登录态 */}
-    <header className="flex items-center gap-2 border-b border-line bg-surface px-3 py-2 md:hidden">
-      <Link href="/quill" className="flex flex-shrink-0 items-center gap-1.5"><Logo size={20} /><Wordmark size={13} sublabel="agent" /></Link>
-      <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label="主导航">
-        {NAV_LINKS.map((item) => (
-          <Link key={item.href} href={item.href} className={`flex-shrink-0 rounded-md px-2 py-1.5 text-xs ${item.match(pathname) ? "bg-bg font-medium text-ink" : "text-ink-2"}`}>{item.label}</Link>
-        ))}
+    <header className="relative z-30 flex items-center gap-3 border-b border-line bg-surface px-4 py-2 md:hidden"
+      onKeyDown={event => {
+        if (event.key === "Escape" && menuOpen) {
+          setMenuOpen(false);
+          document.getElementById("quill-nav-trigger")?.focus();
+        }
+      }}>
+      <Link href="/quill" className="flex items-center gap-1.5"><Logo size={22} /><Wordmark size={14} sublabel="agent" /></Link>
+      <button type="button" id="quill-nav-trigger" aria-expanded={menuOpen} aria-controls="quill-mobile-nav"
+        className="ml-auto flex items-center gap-2 px-2 py-2 text-sm" onClick={() => setMenuOpen(!menuOpen)}>
+        <Icon name={menuOpen ? "chevron-up" : "menu"} size={16} />{menuOpen ? "收起" : "菜单"}
+      </button>
+      <nav id="quill-mobile-nav" aria-label="主导航" hidden={!menuOpen}
+        className="absolute inset-x-0 top-full max-h-[75dvh] overflow-y-auto border-b border-line bg-bg p-4 shadow-lg">
+        <div className="grid grid-cols-2 gap-1">
+          {NAV_LINKS.map(item => <Link href={item.href} key={item.href} onClick={() => setMenuOpen(false)}
+            aria-current={item.match(pathname) ? "page" : undefined} className="flex items-center gap-2 rounded-lg p-3 text-sm aria-[current=page]:bg-surface">
+            <Icon name={item.icon} size={16} />{item.label}
+          </Link>)}
+        </div>
+        {tasks.length > 0 && <>
+          <input className="mt-4 w-full rounded-lg border border-line bg-surface p-2 text-base" type="search" placeholder="查找最近任务"
+            aria-label="查找最近任务" value={query} onChange={event => setQuery(event.target.value)} />
+          {visible.slice(0,20).map(({task}) => <button type="button" key={task.taskId} className="block w-full truncate p-3 text-left text-sm"
+            onClick={() => {setMenuOpen(false); onOpen(task.taskId);}}>{task.title || "未命名任务"}</button>)}
+          {!visible.length && <p className="p-3 text-sm text-ink-3">没有匹配的任务</p>}
+        </>}
       </nav>
       {loggedIn && user
         ? <IconButton size="sm" label="退出登录" onClick={() => void logout()}><Icon name="logout" size={12} /></IconButton>
@@ -109,7 +132,7 @@ export function WorkbenchRail({ tasks, activeTaskId, onNew, onOpen }: { tasks: R
         {NAV_LINKS.map((item) => {
           const active = item.match(pathname);
           return (
-            <Link key={item.href} href={item.href} className={`flex items-center gap-2 rounded-md px-2.5 py-2 text-sm transition-colors ${active ? "bg-bg font-medium text-ink shadow-xs" : "text-ink-2 hover:bg-bg hover:text-ink"}`}>
+            <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={`flex items-center gap-2 rounded-md px-2.5 py-2 text-sm transition-colors ${active ? "bg-bg font-medium text-ink shadow-xs" : "text-ink-2 hover:bg-bg hover:text-ink"}`}>
               <Icon name={item.icon} size={14} />
               {item.label}
             </Link>
@@ -122,8 +145,10 @@ export function WorkbenchRail({ tasks, activeTaskId, onNew, onOpen }: { tasks: R
           <span className="text-xs font-semibold uppercase tracking-wide text-ink-3">最近任务</span>
           {tasks.length > 0 && <Badge variant="outline" size="sm">{tasks.length}</Badge>}
         </div>
+        {tasks.length > 0 && <input type="search" className="quill-filter" placeholder="查找最近任务" aria-label="查找最近任务"
+          value={query} onChange={event => setQuery(event.target.value)} />}
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {tasks.length ? tasks
+          {visible.length ? visible
             .map(({ task, latestRun }) => ({ task, latestRun, status: latestRun?.status ?? task.status }))
             .sort((a, b) => railStatusPriority(a.status) - railStatusPriority(b.status))
             .slice(0, 20)
@@ -133,7 +158,7 @@ export function WorkbenchRail({ tasks, activeTaskId, onNew, onOpen }: { tasks: R
                 <span className={`size-1.5 flex-shrink-0 rounded-full ${railDotClass(status)}`} title={railStatusLabel(status)} aria-label={railStatusLabel(status)} />
               </button>
             ))
-            : <p className="px-2.5 py-2 text-xs text-ink-3">完成的任务会出现在这里。</p>}
+            : <p className="px-2.5 py-2 text-xs text-ink-3">{tasks.length ? "没有匹配的任务" : "完成的任务会出现在这里。"}</p>}
         </div>
       </div>
 
