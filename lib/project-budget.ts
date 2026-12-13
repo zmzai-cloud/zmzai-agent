@@ -30,7 +30,14 @@ export async function reserveWorkspaceRun(input: { workspaceId: string; userId: 
     { workspaceId: input.workspaceId, userId: ownerId },
     { $setOnInsert: { workspaceId: input.workspaceId, userId: ownerId, maxConcurrentRuns: 8, monthlyTokenBudget: 0, usedTokens: 0, usagePeriod: currentPeriod, reservedRuns: 0 } },
     { upsert: true, new: true },
-  ).lean();
+  ).lean().catch(async (error: unknown) => {
+    // Concurrent first runs may both attempt the initial upsert. Only accept
+    // the winner under the same owner and still perform the atomic reservation.
+    if (!isDuplicateKey(error)) throw error;
+    const existing = await WorkspaceBudgetPolicyModel.findOne({ workspaceId: input.workspaceId, userId: ownerId }).lean();
+    if (!existing) throw error;
+    return existing;
+  });
   if (policy.usagePeriod !== currentPeriod) {
     await WorkspaceBudgetPolicyModel.updateOne({ workspaceId: input.workspaceId, userId: ownerId }, { $set: { usagePeriod: currentPeriod, usedTokens: 0 } });
     policy.usedTokens = 0;

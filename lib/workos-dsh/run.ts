@@ -5,6 +5,7 @@ import { mongoSessionStore } from "@/framework/core/session/mongo-store";
 import { FrameworkSessionModel } from "@/framework/core/session/mongo-models";
 import { ApprovalRequestModel } from "@/models/approval";
 import { IdempotencyModel } from "@/models/idempotency";
+import { WorkspaceBudgetPolicyModel } from "@/models/workspace-budget-policy";
 import { TaskModel } from "@/models/task";
 import { RunModel, type RunRecord } from "@/models/run";
 import { getWorkspace } from "@/lib/workspaces";
@@ -21,7 +22,7 @@ import { runWorker } from "./worker";
 // Mongo creates indexes asynchronously on a fresh database. Before accepting
 // concurrent first requests, wait for uniqueness on every allocated resource.
 export async function ensureWorkosCreationIndexes() {
-  await Promise.all([IdempotencyModel.init(), FrameworkSessionModel.init(), TaskModel.init(), RunModel.init()]);
+  await Promise.all([IdempotencyModel.init(), FrameworkSessionModel.init(), TaskModel.init(), RunModel.init(), WorkspaceBudgetPolicyModel.init()]);
 }
 
 const expires = () => new Date(Date.now() + 60_000);

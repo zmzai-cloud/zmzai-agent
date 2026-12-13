@@ -16,6 +16,7 @@ import { mongoSessionStore } from "@/framework/core/session/mongo-store";
 import { mongoEventLog } from "@/framework/core/events/mongo-event-log";
 import { connectMongo } from "@/lib/database/mongodb";
 import { ApprovalRequestModel } from "@/models/approval";
+import { WorkspaceBudgetPolicyModel } from "@/models/workspace-budget-policy";
 import { WorkspaceModel } from "@/models/workspace";
 import { RunModel } from "@/models/run";
 
@@ -118,9 +119,11 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
     expect((await (await create(request(goal))).json()).replayed).toBe(true);
     expect((await follow()).status).toBe(409);
     expect(requests).toHaveLength(1);
+    expect(await WorkspaceBudgetPolicyModel.findOne({ workspaceId }).lean()).toMatchObject({ reservedRuns: 1 });
     release();
     await decide(runId, "once");
     await terminal(runId, "succeeded");
+    expect(await WorkspaceBudgetPolicyModel.findOne({ workspaceId }).lean()).toMatchObject({ reservedRuns: 0 });
     expect(actions).toEqual([expect.objectContaining({ runId, sessionId, workspaceId, userId, expectedRevision: 1, type: "update_note" })]);
     await WorkspaceModel.updateOne({ workspaceId }, { $set: { prompt: "第二轮指令" } });
     const competing = await Promise.all([follow(), follow()]);
