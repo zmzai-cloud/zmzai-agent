@@ -23,6 +23,28 @@ jobs:
           PNPM_MINIMUM_RELEASE_AGE: "0"
           PNPM_FETCH_TIMEOUT: "300000"
           PNPM_FETCH_RETRIES: "5"
+      - name: Remember Agent runtime
+        run: echo "AGENT_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify WorkOS DSH execution
+        env:
+          WORKOS_DSH_INTEGRATION: "1"
+        run: |
+          npm ci --omit=dev --prefix workers/workos-dsh
+          export WORKOS_DSH_NODE="$(command -v node)"
+          cp "$WORKOS_DSH_NODE" workers/workos-dsh/node
+          docker run -d --name dsh-mongo -p 127.0.0.1:27017:27017 mongo:8 --replSet rs0 --bind_ip_all
+          for i in {1..30}; do
+            docker exec dsh-mongo mongosh --quiet --eval 'db.adminCommand({ping:1})' && break
+            sleep 1
+          done
+          docker exec dsh-mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+          "$AGENT_NODE" node_modules/vitest/vitest.mjs run lib/workos-dsh/run.integration.test.ts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: pnpm typecheck
       - run: pnpm test
       - name: Verify production build
@@ -31,3 +53,7 @@ jobs:
           MONGODB_URI: mongodb://127.0.0.1:27017/zmzai_ci?replicaSet=rs0
           AUTH_SECRET: ci-build-secret-0123456789abcdef0123456789
           WORKOS_SERVICE_SECRET_CURRENT: ci-service-secret-0123456789abcdef0123456789
+      - name: Verify packaged DSH runtime, isolation and crash recovery
+        run: node scripts/verify-workos-dsh.mjs
+        env:
+          DSH_SAMPLES: "30"

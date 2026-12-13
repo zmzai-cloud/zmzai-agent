@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ToolDef } from "@zmzai/agent-framework";
+import type { WorkspaceTool } from "@/lib/workspace-tool";
 
 import { getMemoryAttempt } from "./attempt-run";
 import { getMemoryProvider, isMemoryConfigured, type MemoryRecallHit } from "./provider";
@@ -52,7 +52,7 @@ function formatResults(query: string, hits: readonly MemoryRecallHit[], deduped:
  * memory_search：模型在任务中途主动检索本工作区的长期记忆。
  * 与开头注入共用同一 bank（workspaceId），但独立预算、只读、无需审批。
  */
-export const memorySearchTool: ToolDef = {
+export const memorySearchTool: WorkspaceTool = {
   id: "memory_search",
   label: "检索长期记忆",
   description:
@@ -99,6 +99,6 @@ export const memorySearchTool: ToolDef = {
 };
 
 /** 未配置记忆时不暴露工具（避免模型调用一个永远返回「未启用」的工具）。 */
-export function resolveMemoryTools(): ToolDef[] {
+export function resolveMemoryTools(): WorkspaceTool[] {
   return isMemoryConfigured() ? [memorySearchTool] : [];
 }

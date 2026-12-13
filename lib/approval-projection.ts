@@ -52,21 +52,21 @@ export async function projectApprovalAsked(input: { sessionId: string; request: 
   );
 }
 
-export async function projectApprovalReply(input: { sessionId: string; requestId: string; reply: Reply; decidedBy?: string | null; feedback?: string | null }): Promise<void> {
-  const request = await ApprovalRequestModel.findOne({ requestId: input.requestId, status: "pending" });
-  if (!request) return;
+export async function projectApprovalReply(input: { sessionId: string; requestId: string; reply: Reply; decidedBy?: string | null; feedback?: string | null }, scope?: { runId: string; taskId: string; requesterId: string; action: "connector" }): Promise<boolean> {
+  const request = await ApprovalRequestModel.findOne({ ...scope, requestId: input.requestId, status: "pending" });
+  if (!request) return false;
   const now = new Date();
   if (input.reply === "reject") {
-    await ApprovalRequestModel.updateOne({ requestId: input.requestId, status: "pending" }, { $set: { status: "rejected", decidedBy: input.decidedBy ?? request.requesterId, decidedAt: now, feedback: input.feedback?.slice(0, 2_000) ?? null } });
-    return;
+    const result = await ApprovalRequestModel.updateOne({ ...scope, requestId: input.requestId, status: "pending" }, { $set: { status: "rejected", decidedBy: input.decidedBy ?? request.requesterId, decidedAt: now, feedback: input.feedback?.slice(0, 2_000) ?? null } });
+    return !!result?.matchedCount;
   }
   const grantId = input.reply === "always" ? `apg_${randomUUID().replaceAll("-", "").slice(0, 20)}` : null;
   const updated = await ApprovalRequestModel.findOneAndUpdate(
-    { requestId: input.requestId, status: "pending", ...(grantId ? { grantId: null } : {}) },
+    { ...scope, requestId: input.requestId, status: "pending", ...(grantId ? { grantId: null } : {}) },
     { $set: { status: "approved", decidedBy: input.decidedBy ?? request.requesterId, decidedAt: now, feedback: input.feedback?.slice(0, 2_000) ?? null, ...(grantId ? { grantId } : {}) } },
     { new: true },
   ).lean();
-  if (!updated || !grantId) return;
+  if (!updated || !grantId) return !!updated;
   await ApprovalGrantModel.updateOne(
     { grantId },
     {
@@ -90,9 +90,10 @@ export async function projectApprovalReply(input: { sessionId: string; requestId
     { $addToSet: { approvalGrantIds: grantId } },
     { sort: { eventSeq: -1 } },
   );
+  return true;
 }
 
 export async function projectApprovalEvent(event: PersistedFrameworkEvent): Promise<void> {
   if (event.type === "permission.asked") return projectApprovalAsked({ sessionId: event.sessionId, request: event.data.request });
-  if (event.type === "permission.replied") return projectApprovalReply({ sessionId: event.sessionId, requestId: event.data.id, reply: event.data.reply });
+  if (event.type === "permission.replied") await projectApprovalReply({ sessionId: event.sessionId, requestId: event.data.id, reply: event.data.reply });
 }

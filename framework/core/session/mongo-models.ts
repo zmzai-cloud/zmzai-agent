@@ -40,6 +40,7 @@ const frameworkSessionSchema = new Schema(
       updated: { type: String, required: true },
       archived: { type: String, required: false },
     },
+    workosDshInitialized: { type: Boolean, default: false },
     // Runner lease (reuses the existing lease-recovery pattern).
     leaseOwner: { type: String, default: null },
     leaseExpiresAt: { type: Date, default: null },

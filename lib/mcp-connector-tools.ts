@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import type { ToolDef } from "@zmzai/agent-framework";
+import type { WorkspaceTool } from "@/lib/workspace-tool";
 import { z } from "zod";
 
 import { decryptConnectorHeaders } from "@/lib/connector-secrets";
@@ -300,7 +300,7 @@ export class SseMcpClient implements McpClient {
   }
 }
 
-function connectorTool(input: { connectorId: string; connectorName: string; tool: McpToolDescriptor; client: McpClient }): ToolDef {
+function connectorTool(input: { connectorId: string; connectorName: string; tool: McpToolDescriptor; client: McpClient }): WorkspaceTool {
   const id = toolId(input.connectorId, input.tool.name);
   const schemaDescription = input.tool.inputSchema ? `\n输入 schema：${JSON.stringify(input.tool.inputSchema).slice(0, 6_000)}` : "";
   return {
@@ -325,7 +325,7 @@ function connectorTool(input: { connectorId: string; connectorName: string; tool
 /** Resolves only the connectors explicitly bound to a Workspace. Discovery is
  * read-only; every actual tools/call is routed through the normal permission
  * choke point, so a connected service never becomes silent authority. */
-export async function resolveWorkspaceConnectorTools(input: { userId: string; workspaceId: string; connectorIds: string[] }): Promise<ToolDef[]> {
+export async function resolveWorkspaceConnectorTools(input: { userId: string; workspaceId: string; connectorIds: string[] }): Promise<WorkspaceTool[]> {
   if (!input.connectorIds.length) return [];
   const connectors = await WorkspaceConnectorModel.find({
     userId: input.userId,
@@ -334,7 +334,7 @@ export async function resolveWorkspaceConnectorTools(input: { userId: string; wo
     status: "ready",
     transport: { $in: ["streamable-http", "sse", "github"] },
   }).select("+encryptedHeaders").lean();
-  const tools: ToolDef[] = [];
+  const tools: WorkspaceTool[] = [];
   for (const connector of connectors) {
     try {
       const headers = decryptConnectorHeaders(connector.encryptedHeaders);

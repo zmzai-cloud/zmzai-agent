@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
+import { projectApprovalReply } from "@/lib/approval-projection";
 import { connectMongo } from "@/lib/database/mongodb";
 import { isWorkosServiceAuthorized, isWorkosUserId } from "@/lib/workos-service-auth";
 import { getOwnedWorkosSession } from "@/lib/workos-session-access";
-import { getFrameworkRunner } from "@/framework/server/context";
-import { projectApprovalReply } from "@/lib/approval-projection";
 import { ApprovalRequestModel } from "@/models/approval";
 import { RunModel } from "@/models/run";
 import { TaskModel } from "@/models/task";
@@ -21,8 +20,7 @@ const replySchema = z
   })
   .strict();
 
-/** WorkOS 对话页的审批回复入口（服务鉴权版，语义对齐 quill 的
- *  sessions/[sessionId]/permissions/[requestId]）。 */
+/** 笔记和待办只接受一次性答复，连接器沿用任务级授权。Worker 在任意进程上均可读取决定。 */
 export async function POST(request: NextRequest, context: { params: Promise<{ sessionId: string; requestId: string }> }) {
   if (!isWorkosServiceAuthorized(request)) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const { sessionId, requestId } = await context.params;
@@ -33,15 +31,19 @@ export async function POST(request: NextRequest, context: { params: Promise<{ se
 
   const session = await getOwnedWorkosSession(sessionId, parsed.data.userId);
   if (!session) return NextResponse.json({ error: "SESSION_NOT_FOUND" }, { status: 404 });
-  const run = (await RunModel.findOne({ sessionId, userId: parsed.data.userId, active: true }).sort({ createdAt: -1 }).lean())
-    ?? (await RunModel.findOne({ sessionId, userId: parsed.data.userId }).sort({ createdAt: -1 }).lean());
-  const task = run ? await TaskModel.findOne({ taskId: run.taskId }).lean() : null;
-  if (!task || !run) return NextResponse.json({ error: "SESSION_NOT_FOUND" }, { status: 404 });
-  const approval = await ApprovalRequestModel.findOne({ requestId, taskId: task.taskId, runId: run.runId, status: "pending" }).lean();
-  if (!approval) return NextResponse.json({ error: "PERMISSION_REQUEST_NOT_FOUND" }, { status: 404 });
-
-  const resolved = await getFrameworkRunner().replyPermission(sessionId, requestId, parsed.data.reply, parsed.data.feedback);
+  const { userId, reply, feedback } = parsed.data;
+  const owner = { userId, workspaceId: session.workspaceId };
+  const run = await RunModel.findOne({ sessionId, ...owner, active: true, status: "waiting_approval" }).lean();
+  if (!run || !await TaskModel.findOne({ taskId: run.taskId, ...owner }).lean()) {
+    return NextResponse.json({ error: "SESSION_NOT_FOUND" }, { status: 404 });
+  }
+  if (!requestId.startsWith("dsh_")) return NextResponse.json({ error: "PERMISSION_REQUEST_NOT_FOUND" }, { status: 404 });
+  const resolved = reply === "always"
+    ? await projectApprovalReply({ sessionId, requestId, reply, decidedBy: userId }, { taskId: run.taskId, runId: run.runId, requesterId: userId, action: "connector" })
+    : await ApprovalRequestModel.findOneAndUpdate(
+        { requestId, taskId: run.taskId, runId: run.runId, requesterId: userId, status: "pending" },
+        { $set: { status: reply === "once" ? "approved" : "rejected", decidedBy: userId, decidedAt: new Date(), feedback: feedback ?? null } },
+      ).lean();
   if (!resolved) return NextResponse.json({ error: "PERMISSION_REQUEST_NOT_FOUND" }, { status: 404 });
-  await projectApprovalReply({ sessionId, requestId, reply: parsed.data.reply, decidedBy: parsed.data.userId, feedback: parsed.data.feedback });
   return NextResponse.json({ resolved: true }, { headers: { "cache-control": "no-store" } });
 }

@@ -1,4 +1,4 @@
-import type { ToolDef } from "@zmzai/agent-framework";
+import type { WorkspaceTool, WorkspaceToolContext } from "@/lib/workspace-tool";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
@@ -68,14 +68,14 @@ async function readWorkosTarget(userId: string, kind: "note" | "todo", id: strin
   return json?.item ?? null;
 }
 
-/** 工具执行时的运行身份：优先取会话当前活跃 Run，取不到时退回 sessionId 兜底键。 */
-async function actionIdentity(ctx: { sessionId: string; userId: string; workspaceId: string; toolCallId?: string }) {
-  const runId = await activeRunIdForSession(ctx.sessionId).catch(() => null);
+/** DSH 由宿主绑定本轮 Run。其他入口沿用会话的活跃 Run 和兼容键。 */
+async function actionIdentity(ctx: WorkspaceToolContext) {
+  const runId = ctx.workosRunId ?? await activeRunIdForSession(ctx.sessionId).catch(() => null);
   if (!ctx.toolCallId) throw new Error("缺少稳定 toolCallId，无法安全保存工作空间成果。请重新发起操作。");
   return { runId: runId ?? `session_${ctx.sessionId}`, callId: ctx.toolCallId };
 }
 
-async function runAction(ctx: { sessionId: string; userId: string; workspaceId: string; toolCallId?: string }, action: Record<string, unknown> & { type: WorkosActionType }): Promise<ActionResponse> {
+async function runAction(ctx: WorkspaceToolContext, action: Record<string, unknown> & { type: WorkosActionType }): Promise<ActionResponse> {
   const identity = await actionIdentity(ctx);
   return dispatchWorkosAction({ userId: ctx.userId, sessionId: ctx.sessionId, workspaceId: ctx.workspaceId, ...identity, action });
 }
@@ -91,7 +91,7 @@ function normalizeDueAt(value: string | null | undefined): string | null {
   return parsed.toISOString();
 }
 
-export const workosCreateNoteTool: ToolDef = {
+export const workosCreateNoteTool: WorkspaceTool = {
   id: "workos_create_note",
   label: "工作空间 · 保存笔记",
   description:
@@ -115,7 +115,7 @@ export const workosCreateNoteTool: ToolDef = {
   },
 };
 
-export const workosCreateTodoTool: ToolDef = {
+export const workosCreateTodoTool: WorkspaceTool = {
   id: "workos_create_todo",
   label: "工作空间 · 创建待办",
   description:
@@ -140,7 +140,7 @@ export const workosCreateTodoTool: ToolDef = {
   },
 };
 
-export const workosReadNoteTool: ToolDef = {
+export const workosReadNoteTool: WorkspaceTool = {
   id: "workos_read_note",
   label: "工作空间 · 读取笔记",
   description: "读取用户个人工作空间里的一篇笔记当前内容与 revision（noteId 形如 note_xxx）。改写前应先读取最新版本。",
@@ -158,7 +158,7 @@ export const workosReadNoteTool: ToolDef = {
   },
 };
 
-export const workosUpdateNoteTool: ToolDef = {
+export const workosUpdateNoteTool: WorkspaceTool = {
   id: "workos_update_note",
   label: "工作空间 · 改写笔记",
   description:
@@ -187,7 +187,7 @@ export const workosUpdateNoteTool: ToolDef = {
   },
 };
 
-export const workosUpdateTodoTool: ToolDef = {
+export const workosUpdateTodoTool: WorkspaceTool = {
   id: "workos_update_todo",
   label: "工作空间 · 更新待办",
   description:
@@ -224,6 +224,6 @@ export const workosUpdateTodoTool: ToolDef = {
 };
 
 /** 全部 WorkOS 领域工具。注册在 workspace 智能体的工具集里。 */
-export function resolveWorkosDomainTools(): ToolDef[] {
+export function resolveWorkosDomainTools(): WorkspaceTool[] {
   return [workosCreateNoteTool, workosCreateTodoTool, workosReadNoteTool, workosUpdateNoteTool, workosUpdateTodoTool];
 }
