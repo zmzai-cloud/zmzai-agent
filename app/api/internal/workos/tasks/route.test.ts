@@ -6,7 +6,7 @@ vi.mock("@/lib/database/mongodb", () => ({ connectMongo: vi.fn() }));
 vi.mock("@/models/workspace", () => ({ WorkspaceModel: { findOne: m.workspace, find: m.workspaces } }));
 vi.mock("@/models/run", () => ({ RunModel: { findOne: m.run } }));
 vi.mock("@/framework/core/runtime/runner", () => ({ defaultStore: { getSession: m.session, getMessages: m.messages }, createFrameworkSession: m.createSession }));
-vi.mock("@/framework/server/context", () => ({ getFrameworkRunner: () => ({ prompt: m.prompt }) }));
+vi.mock("@/lib/workos-dsh/run", () => ({ startWorkosRun: m.prompt, ensureWorkosCreationIndexes: vi.fn() }));
 vi.mock("@/lib/memory/run-state", () => ({ readMemoryRunState: m.read, settleStaleRetention: m.settle }));
 vi.mock("@/framework/core/events/bus", () => ({ subscribeFrameworkEvents: m.subscribe }));
 vi.mock("@/lib/task-run-control", () => ({ taskForSession: m.task, createTaskForSession: m.createTask, createRunForTask: m.createRun }));

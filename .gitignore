@@ -10,3 +10,5 @@ out
 *.tsbuildinfo
 .gstack/
 .worktrees/
+
+/workers/workos-dsh/node

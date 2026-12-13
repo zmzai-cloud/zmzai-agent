@@ -63,14 +63,23 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # Worker uses its own SDK, lockfile and Node runtime. The Agent host stays on Node 22.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Prepare WorkOS DSH worker
+        run: |
+          npm ci --omit=dev --prefix workers/workos-dsh
+          cp "$(command -v node)" workers/workos-dsh/node
+
       - name: Pack artifact
         run: |
-          FILES=".next package.json pnpm-lock.yaml pnpm-workspace.yaml"
+          FILES=".next workers/workos-dsh package.json pnpm-lock.yaml pnpm-workspace.yaml"
           for p in next.config.ts next.config.mjs next.config.js public messages content scripts middleware.ts src; do
             [ -e "$p" ] && FILES="$FILES $p"
           done
           tar -czf /tmp/${APP_NAME}-${{ github.sha }}.tar.gz \
-            --exclude='node_modules' --exclude='.git' --exclude='.next/cache' \
+            --exclude='.next/*/node_modules' --exclude='.git' --exclude='.next/cache' \
             --exclude='.env*' --exclude='.vercel' $FILES
 
       - name: Upload & deploy to HK server

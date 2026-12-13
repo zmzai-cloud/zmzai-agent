@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getFrameworkRunner } from "@/framework/server/context";
+import { startWorkosRun } from "@/lib/workos-dsh/run";
 import { connectMongo } from "@/lib/database/mongodb";
 import { ensureActiveSessionRunIndex } from "@/lib/active-session-run-index";
 import { createRunForTask, createTaskForSession, taskForSession } from "@/lib/task-run-control";
@@ -50,6 +50,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ se
   // The unique active-run index arbitrates requests that passed the first read
   // concurrently. Only the caller whose candidate won may dispatch a prompt.
   if (run.runId !== candidateRunId) return NextResponse.json({ error: "ACTIVE_RUN_CONFLICT" }, { status: 409 });
-  await getFrameworkRunner().prompt(sessionId, { text: prompt });
+  await startWorkosRun(session, run, prompt);
   return NextResponse.json({ runId: run.runId, status: "queued" }, { status: 202, headers: { "cache-control": "no-store" } });
 }

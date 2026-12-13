@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import type { ToolDef } from "@zmzai/agent-framework";
+import type { WorkspaceTool } from "@/lib/workspace-tool";
 import { z } from "zod";
 
 const githubApi = "https://api.github.com";
@@ -80,7 +80,7 @@ const filePathSchema = z.string().trim().min(1).max(500).refine((value) => !valu
 
 /** Read-only GitHub capabilities. Each request still passes through the
  * framework's connector permission gate, so OAuth never becomes silent access. */
-export function githubConnectorTools(input: GithubConnectorInput): ToolDef[] {
+export function githubConnectorTools(input: GithubConnectorInput): WorkspaceTool[] {
   return [
     {
       id: toolId(input.connectorId, "search_repositories"),

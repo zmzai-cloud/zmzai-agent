@@ -1,5 +1,5 @@
 import { AgentRegistry, createAgentRuntime, type SessionInfo, type ModelRef, type ToolContext, type PermissionEngine, type Ruleset, type SessionRunner } from "@zmzai/agent-framework";
-import { loadCustomAgents, createFsWorkspaceFiles, createSubprocessSandbox, createMemoryEventLog } from "@zmzai/agent-framework";
+import { loadCustomAgents, createFsWorkspaceFiles, createMemoryEventLog } from "@zmzai/agent-framework";
 import { productEventLog } from "@/framework/core/events/product-event-log";
 import { createMongoWorkspaceFiles, createWorkspaceAggregateFiles } from "@/framework/core/tools/mongo-workspace";
 import { defaultStore } from "@/framework/core/runtime/runner";
@@ -12,14 +12,9 @@ import { FrameworkSessionModel } from "@/framework/core/session/mongo-models";
 import { defaultRelayModel, getWorkspace } from "@/lib/workspaces";
 import { resolveWorkspaceConnectorTools } from "@/lib/mcp-connector-tools";
 import { resolveWorkosDomainTools } from "@/lib/workos-domain-tools";
-import { combineAgentInstructions } from "@/lib/project-agent-context";
-import { getWorkspaceSkillsByIds } from "@/lib/workspace-skills";
-import { getWorkspacePluginSkillsByIds } from "@/lib/workspace-plugins";
-import { taskForSession } from "@/lib/task-run-control";
+import { workspaceInstructions } from "@/lib/workspace-instructions";
 import { memoryContextForAttempt } from "@/lib/memory/attempt-context";
 import { createMemoryRetainHook } from "@/lib/memory/retain-hook";
-import { ProjectModel } from "@/models/project";
-import { ProjectContextItemModel } from "@/models/project-context-item";
 
 /** Process-wide runner singleton assembled from the framework package + the
  *  product's Mongo/relay/OpenSandbox adapters (M5 §3). */
@@ -120,14 +115,6 @@ function getOrCreateRunner(): SessionRunner {
         if (session.parentId) return null;
         const ws = await getWorkspace(session.userId, session.workspaceId);
         if (!ws) return null;
-        const task = await taskForSession(session.id);
-        const project = task?.projectId ? await ProjectModel.findOne({ projectId: task.projectId, userId: session.userId, workspaceId: session.workspaceId }).select({ projectId: 1, instructions: 1 }).lean() : null;
-        const projectContext = project ? await ProjectContextItemModel.find({ projectId: project.projectId, userId: session.userId, workspaceId: session.workspaceId, enabled: true }).select({ type: 1, title: 1, content: 1, url: 1 }).sort({ createdAt: 1 }).lean() : [];
-        const [skills, pluginSkills] = await Promise.all([
-          getWorkspaceSkillsByIds({ userId: session.userId, workspaceId: session.workspaceId, skillIds: ws.skillIds }),
-          getWorkspacePluginSkillsByIds({ userId: session.userId, workspaceId: session.workspaceId, pluginIds: ws.pluginIds }),
-        ]);
-        const knowledgeBase = (ws.knowledgeBase ?? []) as Array<{ entryId: string; title: string; content: string }>;
         // 自治档位：auto 档在 workspace 规则前预置 bash 放行；排在后面（last-match-wins）
         // 的显式规则仍可覆盖它，deny/ask 不被绕过。"always" 是历史值，等同 ask。
         const autoAllow: Ruleset = ws.approvalMode === "auto" ? [{ permission: "bash", pattern: "*", action: "allow" }] : [];
@@ -141,7 +128,7 @@ function getOrCreateRunner(): SessionRunner {
             description: ws.description || undefined,
             mode: "primary",
             model: { providerId: "relay", modelId: ws.defaultModel },
-            prompt: combineAgentInstructions(ws.prompt, project?.instructions, projectContext, knowledgeBase, [...skills, ...pluginSkills]),
+            prompt: await workspaceInstructions(session, ws),
             steps: ws.steps,
             permission: [...workosAsk, ...autoAllow, ...(ws.permission as Ruleset)],
           },

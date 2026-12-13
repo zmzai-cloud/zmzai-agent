@@ -7,7 +7,7 @@ vi.mock("@/models/workspace", () => ({ WorkspaceModel: { findOne: m.workspace, f
 vi.mock("@/models/run", () => ({ RunModel: { findOne: m.run } }));
 vi.mock("@/models/task", () => ({ TaskModel: { deleteOne: m.deleteTask } }));
 vi.mock("@/framework/core/runtime/runner", () => ({ defaultStore: { getSession: m.session, getMessages: m.messages }, createFrameworkSession: m.createSession }));
-vi.mock("@/framework/server/context", () => ({ getFrameworkRunner: () => ({ prompt: m.prompt }) }));
+vi.mock("@/lib/workos-dsh/run", () => ({ startWorkosRun: m.prompt }));
 vi.mock("@/lib/memory/run-state", () => ({ readMemoryRunState: m.read, settleStaleRetention: m.settle }));
 vi.mock("@/framework/core/events/bus", () => ({ subscribeFrameworkEvents: m.subscribe }));
 vi.mock("@/lib/task-run-control", () => ({ taskForSession: m.task, createTaskForSession: m.createTask, createRunForTask: m.createRun }));
@@ -39,7 +39,7 @@ it.each([null, "bad"])("rejects invalid secret %s", async secret => { expect((aw
 it.each(["other-user", "member-only"])("rejects %s continuation", async kind => { if(kind === "other-user") m.session.mockResolvedValue({ ...session, userId: "other" }); else m.workspace.mockReturnValue(chain(null)); expect((await POST(req("", "secret", body), ctx)).status).toBe(404); expect(m.prompt).not.toHaveBeenCalled(); });
 it("rejects active runs without queuing another prompt", async () => { m.run.mockReturnValue(chain({ ...run, active: true, status: "running" })); expect((await POST(req("", "secret", body), ctx)).status).toBe(409); expect(m.prompt).not.toHaveBeenCalled(); });
 it("fails closed when the active-session index is unavailable", async () => { m.ready.mockResolvedValue(false); m.run.mockReturnValue(chain(null)); expect((await POST(req("", "secret", body), ctx)).status).toBe(503); expect(m.createTask).not.toHaveBeenCalled(); expect(m.prompt).not.toHaveBeenCalled(); });
-it("creates a new run and dispatches the prompt", async () => { m.run.mockReturnValue(chain(null)); const response = await POST(req("", "secret", body), ctx); expect(response.status).toBe(202); expect(await response.json()).toMatchObject({ runId: expect.any(String), status: "queued" }); expect(m.prompt).toHaveBeenCalledWith("ses_1", { text: "Continue" }); });
+it("creates a new run and dispatches the prompt", async () => { m.run.mockReturnValue(chain(null)); const response = await POST(req("", "secret", body), ctx); expect(response.status).toBe(202); expect(await response.json()).toMatchObject({ runId: expect.any(String), status: "queued" }); expect(m.prompt).toHaveBeenCalledWith(expect.objectContaining({ id: "ses_1" }), expect.objectContaining({ runId: expect.any(String) }), "Continue"); });
 it("rejects a concurrent winner instead of dispatching twice", async () => { m.run.mockReturnValue(chain(null)); m.createRun.mockResolvedValue({ ...run, runId: "run_winner" }); expect((await POST(req("", "secret", body), ctx)).status).toBe(409); expect(m.prompt).not.toHaveBeenCalled(); });
 it("arbitrates two first messages when each creates a different Task", async () => {
  m.run.mockReturnValue(chain(null));

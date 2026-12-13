@@ -27,9 +27,9 @@ function isDuplicateKey(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === 11000;
 }
 
-export async function createTaskForSession(input: { session: SessionInfo; goal?: string; title?: string; projectId?: string | null; source?: "chat" | "automation" | "api" | "webhook" | "slack" | "email" | "research"; outputSchema?: Record<string, unknown> | null }): Promise<TaskRecord> {
-  const task = await TaskModel.create({
-    taskId: taskId(),
+export async function createTaskForSession(input: { session: SessionInfo; taskIdOverride?: string; goal?: string; title?: string; projectId?: string | null; source?: "chat" | "automation" | "api" | "webhook" | "slack" | "email" | "research"; outputSchema?: Record<string, unknown> | null }): Promise<TaskRecord> {
+  const draft = {
+    taskId: input.taskIdOverride ?? taskId(),
     workspaceId: input.session.workspaceId,
     projectId: input.projectId ?? null,
     userId: input.session.userId,
@@ -41,7 +41,10 @@ export async function createTaskForSession(input: { session: SessionInfo; goal?:
     activeRunId: null,
     latestRunId: null,
     version: 1,
-  });
+  } as const;
+  const task = input.taskIdOverride
+    ? await TaskModel.findOneAndUpdate({ taskId: draft.taskId }, { $setOnInsert: draft }, { upsert: true, returnDocument: "after" })
+    : await TaskModel.create(draft);
   if (input.projectId) {
     void ProjectActivityModel.create({
       activityId: `act_${randomUUID().replaceAll("-", "").slice(0, 20)}`,
